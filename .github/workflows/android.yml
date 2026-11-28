@@ -1,0 +1,71 @@
+name: Gerar APK Explorador Azul
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'Explorador_Azul.zip'
+      - '.github/workflows/android.yml'
+      - 'app/**'
+      - '*.gradle'
+      - 'gradle.properties'
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Extrair projeto ZIP
+        shell: bash
+        run: |
+          if [ -f Explorador_Azul.zip ]; then
+            mkdir -p projeto
+            unzip -o Explorador_Azul.zip -d projeto
+          else
+            mkdir -p projeto
+            cp -r app build.gradle settings.gradle gradle.properties projeto/
+          fi
+          test -f projeto/app/build.gradle
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: android-actions/setup-android@v3
+
+      - name: SDK Android 35
+        run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Reutilizar assinatura de teste
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: ${{ runner.os }}-explorador-azul-debug-v1
+
+      - name: Compilar APK
+        working-directory: projeto
+        run: gradle --no-daemon :app:assembleDebug
+
+      - name: Preparar APK e assinatura
+        shell: bash
+        run: |
+          mkdir -p resultado
+          cp projeto/app/build/outputs/apk/debug/app-debug.apk resultado/Explorador_Azul.apk
+          apksigner_bin="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          "$apksigner_bin" verify --print-certs resultado/Explorador_Azul.apk | tee resultado/assinatura-SHA1.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Explorador_Azul_APK
+          path: resultado/
+          if-no-files-found: error
